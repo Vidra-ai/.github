@@ -59,7 +59,7 @@ Cada repo tiene cuatro llamadores cortos en `.github/workflows/` (`pr.yml`, `sta
 - **`CONTRIBUTING.md`, `.github/ISSUE_TEMPLATE/`, `.github/issue-branch.yml`** — la metodología de gestión de tareas (Issues, ramas automáticas, el tablero "Vidra — Tareas"). Ver `CONTRIBUTING.md`.
 ### Método unidad de despliegue (se retira cuando migren los 6 repos)
 
-Lo usan administracion-general, area-general, argenia-general, garmel-general, vidra-general y vidra-simply (llaman a `deploy-production.yml` y `actualizar-paquete.yml`). Se retira cuando migren al método Supabase-Render. Ver la issue «Retirar el método unidad de despliegue».
+Lo usan administracion-general, area-general, argenia-general, garmel-general, vidra-general y vidra-simply (llaman a `deploy-production.yml` y `actualizar-paquete.yml`). Se retira cuando migren al método Supabase-Render. Ver la issue #7, «Retirar el método unidad de despliegue».
 
 - **`workflow-templates/`** — plantillas del pipeline estándar de Vidra (ADR-0010 de `vidra-migracion`: Preview/Staging/Production, 3 momentos). Aparecen como tarjetas seleccionables en la pestaña "Actions" de cualquier repo nuevo de la organización:
   - **Vidra — Checks en rama** (momento 1)
