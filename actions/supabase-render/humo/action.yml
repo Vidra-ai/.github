@@ -1,0 +1,33 @@
+# Método Supabase-Render: comprueba que lo desplegado responde (guía 11, apartado 11.6). Solo lee.
+name: "Supabase-Render: humo"
+description: El servidor responde y acepta a la web, la documentación de la API no se ve, la web y Supabase responden.
+
+inputs:
+  url-api:
+    description: URL pública del servidor (variable URL_API).
+    required: true
+  url-web:
+    description: URL pública de la web (variable URL_WEB).
+    required: true
+  supabase-url:
+    description: URL del proyecto de Supabase (variable SUPABASE_URL).
+    required: true
+  supabase-publishable-key:
+    description: Clave publicable de Supabase (variable SUPABASE_PUBLISHABLE_KEY).
+    required: true
+  producto:
+    description: Nombre del producto, para los mensajes.
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Comprobar que todo responde (humo)
+      shell: bash
+      env:
+        URL_API: ${{ inputs.url-api }}
+        URL_WEB: ${{ inputs.url-web }}
+        SUPABASE_URL: ${{ inputs.supabase-url }}
+        SUPABASE_PUBLISHABLE_KEY: ${{ inputs.supabase-publishable-key }}
+        PRODUCTO: ${{ inputs.producto }}
+      run: bash "$GITHUB_ACTION_PATH/humo.sh"

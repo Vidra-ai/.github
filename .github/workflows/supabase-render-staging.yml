@@ -1,0 +1,70 @@
+# Método Supabase-Render, reutilizable: despliegue a staging, solo a mano (ADR-0021), en el orden de CI-05
+# (guía 11, apartado 11.6). Despliega lo que haya en main en ese momento; fusionar un PR no despliega nada.
+# Los pasos son la acción desplegar, la misma que usa producción.
+#
+# Uso, en .github/workflows/staging.yml del repo (ver README, «Método Supabase-Render»):
+#
+#   name: Staging
+#   on:
+#     workflow_dispatch:
+#   jobs:
+#     desplegar:
+#       permissions:
+#         contents: read
+#       uses: Vidra-ai/.github/.github/workflows/supabase-render-staging.yml@supabase-render-v1
+#       with:
+#         producto: <producto>
+#       secrets: inherit
+#
+# Se lanza con: gh workflow run staging.yml --ref main
+# Lee los secretos y variables del entorno «staging» del repo (.github/entornos.yml).
+name: "Supabase-Render: staging (reutilizable)"
+
+on:
+  workflow_call:
+    inputs:
+      producto:
+        description: Nombre del producto, para los mensajes.
+        type: string
+        default: ""
+      node-version:
+        description: Versión de Node.
+        type: string
+        default: "22"
+
+permissions:
+  contents: read
+
+jobs:
+  desplegar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    concurrency:
+      group: despliegue-staging
+      cancel-in-progress: false # nunca se corta un despliegue a medias (R11.9)
+    environment:
+      name: staging
+      url: ${{ vars.URL_WEB }}
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Preparar Node, pnpm y la CLI de Supabase fijada en package.json (GEN-11)
+        uses: Vidra-ai/.github/actions/supabase-render/preparar@supabase-render-v1
+        with:
+          node-version: ${{ inputs.node-version }}
+
+      - name: Desplegar
+        uses: Vidra-ai/.github/actions/supabase-render/desplegar@supabase-render-v1
+        with:
+          supabase-access-token: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          supabase-project-ref: ${{ secrets.SUPABASE_PROJECT_REF }}
+          supabase-db-password: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          render-api-key: ${{ secrets.RENDER_API_KEY }}
+          id-servidor: ${{ vars.RENDER_ID_SERVIDOR }}
+          id-web: ${{ vars.RENDER_ID_WEB }}
+          url-api: ${{ vars.URL_API }}
+          url-web: ${{ vars.URL_WEB }}
+          supabase-url: ${{ vars.SUPABASE_URL }}
+          supabase-publishable-key: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
+          producto: ${{ inputs.producto }}

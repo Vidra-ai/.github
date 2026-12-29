@@ -1,0 +1,120 @@
+# Método Supabase-Render: los pasos de un despliegue, iguales en staging y producción (CI-05; guía 11, 11.6 y 11.7).
+# Migraciones, comprobación de la base, variables de Render, servidor, web y humo, en ese orden.
+# Necesita el repo descargado y la acción preparar ya lanzada (la CLI de Supabase de package.json).
+# Usa los scripts de las acciones render y humo, que llegan con este mismo repo y versión.
+# Hoy no despliega config push, seed buckets ni functions deploy: se añaden aquí cuando un proyecto los use.
+name: "Supabase-Render: desplegar"
+description: Aplica las migraciones, comprueba la base, pone las variables en Render, despliega servidor y web, y pasa el humo.
+
+inputs:
+  supabase-access-token:
+    description: Secreto SUPABASE_ACCESS_TOKEN del entorno.
+    required: true
+  supabase-project-ref:
+    description: Secreto SUPABASE_PROJECT_REF del entorno.
+    required: true
+  supabase-db-password:
+    description: Secreto SUPABASE_DB_PASSWORD del entorno.
+    required: true
+  render-api-key:
+    description: Secreto RENDER_API_KEY del entorno.
+    required: true
+  id-servidor:
+    description: Variable RENDER_ID_SERVIDOR del entorno.
+    required: true
+  id-web:
+    description: Variable RENDER_ID_WEB del entorno.
+    required: true
+  url-api:
+    description: Variable URL_API del entorno.
+    required: true
+  url-web:
+    description: Variable URL_WEB del entorno.
+    required: true
+  supabase-url:
+    description: Variable SUPABASE_URL del entorno.
+    required: true
+  supabase-publishable-key:
+    description: Variable SUPABASE_PUBLISHABLE_KEY del entorno.
+    required: true
+  producto:
+    description: Nombre del producto, para los mensajes.
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Enlazar el proyecto de Supabase
+      shell: bash
+      env:
+        SUPABASE_ACCESS_TOKEN: ${{ inputs.supabase-access-token }}
+        REF: ${{ inputs.supabase-project-ref }}
+      run: pnpm exec supabase link --project-ref "${REF:?}"
+
+    - name: Enseñar qué migraciones faltan, sin aplicarlas
+      shell: bash
+      env:
+        SUPABASE_ACCESS_TOKEN: ${{ inputs.supabase-access-token }}
+        SUPABASE_DB_PASSWORD: ${{ inputs.supabase-db-password }}
+      run: pnpm exec supabase db push --dry-run --remote
+
+    - name: Aplicar las migraciones (R3.12)
+      shell: bash
+      env:
+        SUPABASE_ACCESS_TOKEN: ${{ inputs.supabase-access-token }}
+        SUPABASE_DB_PASSWORD: ${{ inputs.supabase-db-password }}
+      run: pnpm exec supabase db push --yes --remote
+
+    # db diff termina bien aunque haya diferencias: hay que mirar lo que devuelve.
+    - name: Comprobar que la base coincide con las migraciones (R3.1)
+      shell: bash
+      env:
+        SUPABASE_ACCESS_TOKEN: ${{ inputs.supabase-access-token }}
+        SUPABASE_DB_PASSWORD: ${{ inputs.supabase-db-password }}
+      run: |
+        pnpm exec supabase db diff --remote > "$RUNNER_TEMP/diferencias.sql"
+        if [ -s "$RUNNER_TEMP/diferencias.sql" ]; then
+          cat "$RUNNER_TEMP/diferencias.sql"
+          echo "::error::La base tiene cambios que no están en las migraciones del repo"
+          exit 1
+        fi
+        echo "La base coincide con las migraciones del repo"
+
+    - name: Instalar la CLI de Render
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../render/instalar-render.sh"
+
+    - name: Poner las variables de los dos servicios en Render (ADR-0018)
+      shell: bash
+      env:
+        RENDER_API_KEY: ${{ inputs.render-api-key }}
+        RENDER_ID_SERVIDOR: ${{ inputs.id-servidor }}
+        RENDER_ID_WEB: ${{ inputs.id-web }}
+        URL_API: ${{ inputs.url-api }}
+        URL_WEB: ${{ inputs.url-web }}
+      run: bash "$GITHUB_ACTION_PATH/../render/variables-render.sh"
+
+    # --commit despliega el mismo código que la base; --wait falla si Render falla (R11.5).
+    - name: Desplegar el servidor (FastAPI)
+      shell: bash
+      env:
+        RENDER_API_KEY: ${{ inputs.render-api-key }}
+        SERVICIO: ${{ inputs.id-servidor }}
+      run: render deploys create "${SERVICIO:?}" --commit "$GITHUB_SHA" --wait --confirm -o json
+
+    - name: Desplegar la web (React)
+      shell: bash
+      env:
+        RENDER_API_KEY: ${{ inputs.render-api-key }}
+        SERVICIO: ${{ inputs.id-web }}
+      run: render deploys create "${SERVICIO:?}" --commit "$GITHUB_SHA" --wait --confirm -o json
+
+    - name: Comprobar que todo responde (humo)
+      shell: bash
+      env:
+        URL_API: ${{ inputs.url-api }}
+        URL_WEB: ${{ inputs.url-web }}
+        SUPABASE_URL: ${{ inputs.supabase-url }}
+        SUPABASE_PUBLISHABLE_KEY: ${{ inputs.supabase-publishable-key }}
+        PRODUCTO: ${{ inputs.producto }}
+      run: bash "$GITHUB_ACTION_PATH/../humo/humo.sh"

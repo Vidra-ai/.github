@@ -1,0 +1,51 @@
+# Método Supabase-Render: ¿ha cambiado alguien la base a mano? (guía 11, apartado 11.8). Solo lee; no arregla nada.
+# Si encuentra deriva, abre una issue en el repo que la llama. La corrección es un PR (guía 3, apartado 3.8).
+# Necesita el repo descargado y la acción preparar ya lanzada (la CLI de Supabase de package.json).
+name: "Supabase-Render: deriva"
+description: Compara la base enlazada con las migraciones del repo y abre una issue si alguien la cambió a mano.
+
+inputs:
+  entorno:
+    description: Nombre del entorno, para la issue.
+    required: true
+  supabase-access-token:
+    description: Secreto SUPABASE_ACCESS_TOKEN del entorno.
+    required: true
+  supabase-project-ref:
+    description: Secreto SUPABASE_PROJECT_REF del entorno.
+    required: true
+  supabase-db-password:
+    description: Secreto SUPABASE_DB_PASSWORD del entorno.
+    required: true
+  token:
+    description: Token con permiso para abrir issues (issues write).
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - name: Enlazar el proyecto
+      shell: bash
+      env:
+        SUPABASE_ACCESS_TOKEN: ${{ inputs.supabase-access-token }}
+        REF: ${{ inputs.supabase-project-ref }}
+      run: pnpm exec supabase link --project-ref "${REF:?}"
+
+    - name: Comparar la base con el repo (R3.1)
+      id: comparar
+      shell: bash
+      env:
+        SUPABASE_ACCESS_TOKEN: ${{ inputs.supabase-access-token }}
+        SUPABASE_DB_PASSWORD: ${{ inputs.supabase-db-password }}
+      run: python3 "$GITHUB_ACTION_PATH/deriva.py" --remote
+
+    # La issue no lleva el detalle: la lee más gente que el registro de la ejecución.
+    - name: Abrir una issue si hay deriva
+      if: failure() && steps.comparar.outputs.deriva == 'si'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        ENTORNO: ${{ inputs.entorno }}
+      run: |
+        gh issue create --title "Deriva en $ENTORNO ($(date +%F))" \
+          --body "La base de $ENTORNO tiene cambios que no están en el repo. Detalle: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"

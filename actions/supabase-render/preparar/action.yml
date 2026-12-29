@@ -1,0 +1,34 @@
+# Método Supabase-Render: activa pnpm, instala Node y, si se pide, las dependencias de la raíz (la CLI de Supabase
+# fijada en package.json, R2.1 y GEN-11). La versión de pnpm sale de packageManager.
+name: "Supabase-Render: preparar Node y pnpm"
+description: Activa pnpm con corepack, instala Node con caché de pnpm y, si se pide, las dependencias de la raíz.
+
+inputs:
+  node-version:
+    description: Versión de Node.
+    default: "22"
+  dependencias:
+    description: Lockfiles para la caché de pnpm, uno por línea.
+    default: pnpm-lock.yaml
+  instalar:
+    description: "«true» instala las dependencias de la raíz (pnpm install --frozen-lockfile)."
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    - name: Activar pnpm (la versión sale de packageManager)
+      shell: bash
+      run: corepack enable
+
+    - name: Instalar Node
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: ${{ inputs.node-version }}
+        cache: pnpm
+        cache-dependency-path: ${{ inputs.dependencias }}
+
+    - name: Instalar las dependencias de la raíz, con la CLI de Supabase fijada (R2.1, GEN-11)
+      if: inputs.instalar == 'true'
+      shell: bash
+      run: pnpm install --frozen-lockfile
