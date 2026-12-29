@@ -1,0 +1,100 @@
+# Método Supabase-Render, reutilizable: despliegue a producción, solo a mano y desde la etiqueta de la versión
+# (guía 11, apartado 11.7; ADR-0023). Lanzarlo es la aprobación (R11.6): queda registrado quién y con qué versión.
+# Los pasos de despliegue son la acción desplegar, la misma que usa staging.
+#
+# Uso, en .github/workflows/produccion.yml del repo (ver README, «Método Supabase-Render»):
+#
+#   name: Producción
+#   run-name: Producción ${{ github.ref_name }}
+#   on:
+#     workflow_dispatch:
+#   jobs:
+#     desplegar:
+#       permissions:
+#         contents: read
+#         actions: read # leer los runs de staging
+#       uses: Vidra-ai/.github/.github/workflows/supabase-render-produccion.yml@supabase-render-v1
+#       with:
+#         producto: <producto>
+#       secrets: inherit
+#
+# Se lanza con: gh workflow run produccion.yml --ref <versión>   (por ejemplo, 0.1.0)
+# Para volver atrás, lo mismo con la versión anterior.
+# Lee los secretos y variables del entorno «production» del repo (.github/entornos.yml).
+name: "Supabase-Render: producción (reutilizable)"
+
+on:
+  workflow_call:
+    inputs:
+      producto:
+        description: Nombre del producto, para los mensajes.
+        type: string
+        default: ""
+      node-version:
+        description: Versión de Node.
+        type: string
+        default: "22"
+      workflow-staging:
+        description: Fichero del workflow de staging del repo, cuyo run correcto se exige antes de producción.
+        type: string
+        default: staging.yml
+
+permissions:
+  contents: read
+  actions: read # leer los runs de staging
+
+jobs:
+  comprobar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Es una versión, está en main y pasó por staging (R11.6)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WORKFLOW_STAGING: ${{ inputs.workflow-staging }}
+        run: |
+          [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] \
+            || { echo "::error::Elige la etiqueta de una versión (por ejemplo, 0.1.0) en «Use workflow from»"; exit 1; }
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::$GITHUB_REF_NAME no está en main"; exit 1; }
+          ok=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$WORKFLOW_STAGING/runs?head_sha=$GITHUB_SHA&status=success" --jq .total_count)
+          [[ "$ok" -gt 0 ]] || { echo "::error::$GITHUB_REF_NAME no tiene un despliegue correcto en staging"; exit 1; }
+          echo "$GITHUB_ACTOR publica la versión $GITHUB_REF_NAME ($GITHUB_SHA)" >> "$GITHUB_STEP_SUMMARY"
+
+  desplegar:
+    needs: comprobar
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    concurrency:
+      group: despliegue-production
+      cancel-in-progress: false # nunca se corta un despliegue a medias (R11.9)
+    environment:
+      name: production
+      url: ${{ vars.URL_WEB }}
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Preparar Node, pnpm y la CLI de Supabase fijada en package.json (GEN-11)
+        uses: Vidra-ai/.github/actions/supabase-render/preparar@supabase-render-v1
+        with:
+          node-version: ${{ inputs.node-version }}
+
+      - name: Desplegar
+        uses: Vidra-ai/.github/actions/supabase-render/desplegar@supabase-render-v1
+        with:
+          supabase-access-token: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          supabase-project-ref: ${{ secrets.SUPABASE_PROJECT_REF }}
+          supabase-db-password: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          render-api-key: ${{ secrets.RENDER_API_KEY }}
+          id-servidor: ${{ vars.RENDER_ID_SERVIDOR }}
+          id-web: ${{ vars.RENDER_ID_WEB }}
+          url-api: ${{ vars.URL_API }}
+          url-web: ${{ vars.URL_WEB }}
+          supabase-url: ${{ vars.SUPABASE_URL }}
+          supabase-publishable-key: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
+          producto: ${{ inputs.producto }}

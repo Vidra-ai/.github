@@ -1,0 +1,63 @@
+# Método Supabase-Render, reutilizable: aviso semanal de si alguien ha cambiado la base a mano (guía 11, apartado 11.8).
+# Solo lee; no arregla nada. Si encuentra algo, abre una issue en el repo. La corrección es un PR (guía 3, apartado 3.8).
+# Falta config.jsonc: se compara cuando los despliegues lo apliquen.
+#
+# Uso, en .github/workflows/deriva.yml del repo (ver README, «Método Supabase-Render»):
+#
+#   name: Deriva
+#   on:
+#     schedule:
+#       - cron: "0 6 * * 1" # lunes, 7:00 en Madrid en invierno y 8:00 en verano
+#     workflow_dispatch:
+#   jobs:
+#     comprobar:
+#       permissions:
+#         contents: read
+#         issues: write # abrir la issue de aviso
+#       uses: Vidra-ai/.github/.github/workflows/supabase-render-deriva.yml@supabase-render-v1
+#       secrets: inherit
+#
+# A mano: gh workflow run deriva.yml --ref main
+name: "Supabase-Render: deriva (reutilizable)"
+
+on:
+  workflow_call:
+    inputs:
+      entornos:
+        description: Entornos que se comparan, como lista JSON.
+        type: string
+        default: '["staging", "production"]'
+      node-version:
+        description: Versión de Node.
+        type: string
+        default: "22"
+
+permissions:
+  contents: read
+  issues: write # abrir la issue de aviso
+
+jobs:
+  comprobar:
+    strategy:
+      fail-fast: false
+      matrix:
+        entorno: ${{ fromJSON(inputs.entornos) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: ${{ matrix.entorno }}
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Preparar Node, pnpm y la CLI de Supabase fijada en package.json (GEN-11)
+        uses: Vidra-ai/.github/actions/supabase-render/preparar@supabase-render-v1
+        with:
+          node-version: ${{ inputs.node-version }}
+
+      - name: Comparar la base con el repo y avisar si hay deriva
+        uses: Vidra-ai/.github/actions/supabase-render/deriva@supabase-render-v1
+        with:
+          entorno: ${{ matrix.entorno }}
+          supabase-access-token: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          supabase-project-ref: ${{ secrets.SUPABASE_PROJECT_REF }}
+          supabase-db-password: ${{ secrets.SUPABASE_DB_PASSWORD }}

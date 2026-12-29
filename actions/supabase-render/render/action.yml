@@ -1,0 +1,38 @@
+# Método Supabase-Render: instala la Render CLI (versión y huella fijadas, R11.8) y escribe las variables de los dos
+# servicios en Render (ADR-0018). Van antes de desplegar: el servidor las lee al arrancar y la web al construirse.
+name: "Supabase-Render: Render CLI y variables"
+description: Instala la Render CLI y pone CORS_ORIGINS en el servidor y VITE_API_URL en la web.
+
+inputs:
+  render-api-key:
+    description: Clave de la API de Render (secreto RENDER_API_KEY del entorno).
+    required: true
+  id-servidor:
+    description: ID srv-… del servicio del servidor (variable RENDER_ID_SERVIDOR).
+    required: true
+  id-web:
+    description: ID srv-… del servicio de la web (variable RENDER_ID_WEB).
+    required: true
+  url-api:
+    description: URL pública del servidor (variable URL_API).
+    required: true
+  url-web:
+    description: URL pública de la web (variable URL_WEB).
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Instalar la CLI de Render
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/instalar-render.sh"
+
+    - name: Poner las variables de los dos servicios en Render (ADR-0018)
+      shell: bash
+      env:
+        RENDER_API_KEY: ${{ inputs.render-api-key }}
+        RENDER_ID_SERVIDOR: ${{ inputs.id-servidor }}
+        RENDER_ID_WEB: ${{ inputs.id-web }}
+        URL_API: ${{ inputs.url-api }}
+        URL_WEB: ${{ inputs.url-web }}
+      run: bash "$GITHUB_ACTION_PATH/variables-render.sh"

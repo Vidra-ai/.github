@@ -1,0 +1,166 @@
+# Método Supabase-Render, reutilizable: comprobaciones de cada PR contra main (guía 11, apartado 11.4).
+# No toca la nube (R11.3). Los pasos de tipos y Edge Functions, y el job preview, se añaden cuando un proyecto los use.
+#
+# Uso, en .github/workflows/pr.yml del repo (ver README, «Método Supabase-Render»):
+#
+#   name: PR
+#   on:
+#     pull_request:
+#       branches: [main]
+#   concurrency:
+#     group: pr-${{ github.event.pull_request.number }}
+#     cancel-in-progress: true # un push nuevo cancela la ejecución anterior (R11.9)
+#   jobs:
+#     comprobar:
+#       permissions:
+#         contents: read
+#       uses: Vidra-ai/.github/.github/workflows/supabase-render-pr.yml@supabase-render-v1
+#
+# Los checks salen como «comprobar / estatico», «comprobar / pruebas» y «comprobar / e2e»: son los que pide el ruleset
+# «Método Supabase-Render» de la organización, así que el job del llamador se llama «comprobar».
+name: "Supabase-Render: PR (reutilizable)"
+
+on:
+  workflow_call:
+    inputs:
+      node-version:
+        description: Versión de Node.
+        type: string
+        default: "22"
+      uv-version:
+        description: Versión de uv.
+        type: string
+        default: "0.10.11"
+      rutas-react:
+        description: Carpeta donde el proyecto define sus rutas de React (R10.9).
+        type: string
+        default: frontend/src/rutas
+      esquemas-api:
+        description: Esquemas expuestos por la API, separados por comas (R6.4).
+        type: string
+        default: public,graphql_public
+      buckets-publicos:
+        description: Buckets públicos justificados, separados por comas (R6.7).
+        type: string
+        default: ""
+      excepciones-r77:
+        description: Fichero del repo con las rutas que pueden conectarse directo a la base (R7.7).
+        type: string
+        default: scripts/ci/excepciones-r7.7.txt
+
+permissions:
+  contents: read
+
+jobs:
+  estatico:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # el diff contra main necesita el historial
+
+      - name: Secretos y reglas de las guías 1 a 11
+        uses: Vidra-ai/.github/actions/supabase-render/comprobaciones@supabase-render-v1
+        with:
+          rutas-react: ${{ inputs.rutas-react }}
+          esquemas-api: ${{ inputs.esquemas-api }}
+          buckets-publicos: ${{ inputs.buckets-publicos }}
+          excepciones-r77: ${{ inputs.excepciones-r77 }}
+
+      - name: Preparar Node y pnpm
+        uses: Vidra-ai/.github/actions/supabase-render/preparar@supabase-render-v1
+        with:
+          node-version: ${{ inputs.node-version }}
+          dependencias: frontend/pnpm-lock.yaml
+          instalar: "false"
+
+      - name: React compila y la web no lleva secretos (R1.10)
+        working-directory: frontend
+        env:
+          VITE_API_URL: http://localhost:8000
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run build
+          if grep -rEl 'sb_secret_|eyJ[A-Za-z0-9_-]{10,}\.' dist; then
+            echo "::error::La web compilada lleva un secreto"
+            exit 1
+          fi
+
+  pruebas:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Preparar Node, pnpm y la CLI de Supabase fijada en package.json (R2.1)
+        uses: Vidra-ai/.github/actions/supabase-render/preparar@supabase-render-v1
+        with:
+          node-version: ${{ inputs.node-version }}
+
+      # La máquina empieza vacía: start crea la base desde cero y falla si una migración está mal.
+      - name: Arrancar Supabase en local con las migraciones y el seed (R2.7, R3.10)
+        run: pnpm exec supabase start -x studio
+
+      - name: Pruebas de la base (pgTAP)
+        run: |
+          # Sin migraciones todavía no hay nada que probar. En cuanto haya una, test db falla si no hay pruebas.
+          if [ -z "$(git ls-files 'supabase/migrations/*.sql' 'supabase/tests/*.sql')" ]; then
+            echo "::notice::Todavía no hay migraciones ni pruebas pgTAP"
+          else
+            pnpm exec supabase test db
+          fi
+
+      - name: Avisos de seguridad y lint de la base (R6.10)
+        run: |
+          pnpm exec supabase db advisors --type security --fail-on error
+          pnpm exec supabase db lint --level warning --fail-on error
+
+      - name: Instalar uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ inputs.uv-version }}
+
+      - name: Pruebas del servidor (pytest)
+        working-directory: backend
+        run: |
+          uv sync --frozen
+          uv run python -m pytest
+
+  # Abre la web en un navegador de verdad, con el servidor en marcha (guía 10).
+  # Supabase no se arranca: lo arranca cada proyecto en su e2e cuando una pantalla lo use.
+  e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45 # mayor que el límite de 30 minutos de Playwright
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Preparar Node y pnpm
+        uses: Vidra-ai/.github/actions/supabase-render/preparar@supabase-render-v1
+        with:
+          node-version: ${{ inputs.node-version }}
+          dependencias: |
+            frontend/pnpm-lock.yaml
+            e2e/pnpm-lock.yaml
+          instalar: "false"
+
+      - name: Instalar uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ inputs.uv-version }}
+
+      - name: Instalar el servidor, la web y el navegador
+        run: |
+          (cd backend && uv sync --frozen)
+          pnpm --dir frontend install --frozen-lockfile
+          pnpm --dir e2e install --frozen-lockfile
+          (cd e2e && pnpm exec playwright install --with-deps chromium)
+
+      - name: Pruebas en el navegador (Playwright)
+        working-directory: e2e
+        run: |
+          pnpm exec tsc --noEmit
+          pnpm exec playwright test
