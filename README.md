@@ -2,14 +2,14 @@
 
 Repo especial de la organización — GitHub lo trata distinto por su nombre exacto (`.github`), no por convención nuestra: de aquí heredan automáticamente todos los demás repos de `Vidra-ai` sus plantillas de Issues/PR y las plantillas de workflow que aparecen al crear uno nuevo (pestaña "Actions" → "New workflow"). Solo puede existir uno por organización.
 
-Este repo tiene la propiedad `metodologia = viejo` (decisión de sesión, 2026-09-23) — no lleva el PR obligatorio del `ADR-0004` de `vidra-migracion`. No es una elección sobre qué metodología describe su contenido (de hecho aquí conviven las dos, ver abajo), es solo que, al no poder haber un segundo repo `.github` para la metodología nueva, no tiene sentido bloquearlo igual que a un repo de código con mucho más movimiento.
+Como todos los repos de la organización, lleva el ruleset «Reglas base» (PR obligatorio en `main`). Aquí conviven dos métodos, ver abajo.
 
 ## Método Supabase-Render
 
-Pipeline de los repos con la propiedad `metodologia = supabase-render` (Supabase + FastAPI + React + Render). El
+Pipeline de los repos del método Supabase-Render (Supabase + FastAPI + React + Render). El
 método está en el manual «Cómo crear un proyecto nuevo (Supabase + Render)», y un repo nuevo parte de la plantilla
 `Vidra-ai/_plantilla-unidad-despliegue`, que ya trae los workflows llamadores. Las reglas de GitHub (checks
-obligatorios, solo squash, etiquetas) son rulesets de organización con ese mismo filtro.
+obligatorios, etiquetas solo para admins) son rulesets de organización.
 
 **Este repo es público**: aquí no entra ningún valor de proyecto. Los secretos y variables viven en los entornos
 `staging` y `production` de cada repo (su `.github/entornos.yml`).
@@ -43,7 +43,11 @@ Cada repo tiene cuatro llamadores cortos en `.github/workflows/` (`pr.yml`, `sta
 - Staging, producción y deriva llevan `secrets: inherit`. Los secretos salen del entorno del repo, que el job del
   reutilizable declara.
 - Lo propio de cada proyecto entra por `with:`: `producto`, `rutas-react`, `esquemas-api`, `buckets-publicos`,
-  `excepciones-r77`, `node-version`, `uv-version`, `workflow-staging`, `entornos`. Todos tienen un valor por defecto.
+  `excepciones-r77`, `variables-web`, `supabase-en-e2e`, `node-version`, `uv-version`, `workflow-staging`, `entornos`.
+  Todos tienen un valor por defecto.
+- Las pruebas unitarias de la web (`pnpm run test` en `frontend/`) se pasan solas si ese script existe.
+- Un proyecto cuyo despliegue no cabe en `desplegar` (crons, variables propias en Render) mantiene sus propios
+  `staging.yml` y `produccion.yml` y usa los reutilizables solo para PR y deriva.
 
 ### Versiones
 

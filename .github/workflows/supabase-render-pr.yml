@@ -47,6 +47,16 @@ on:
         description: Fichero del repo con las rutas que pueden conectarse directo a la base (R7.7).
         type: string
         default: scripts/ci/excepciones-r7.7.txt
+      variables-web:
+        description: >-
+          Variables públicas para compilar la web, una VITE_NOMBRE=valor por línea (por ejemplo, una clave de pruebas).
+          Nunca un secreto: van a la vista en el registro y en la web compilada (R1.10).
+        type: string
+        default: ""
+      supabase-en-e2e:
+        description: Arranca Supabase local antes del e2e, para cuando alguna pantalla usa la base.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -76,13 +86,30 @@ jobs:
           dependencias: frontend/pnpm-lock.yaml
           instalar: "false"
 
-      - name: React compila y la web no lleva secretos (R1.10)
-        working-directory: frontend
+      - name: Variables públicas de la web
+        if: inputs.variables-web != ''
         env:
-          VITE_API_URL: http://localhost:8000
+          VARIABLES: ${{ inputs.variables-web }}
         run: |
+          while IFS= read -r linea; do
+            [ -z "$linea" ] && continue
+            [[ "$linea" =~ ^VITE_[A-Z0-9_]+=[^[:space:]]*$ ]] \
+              || { echo "::error::variables-web: cada línea es VITE_NOMBRE=valor, sin espacios"; exit 1; }
+            [[ "${linea%%=*}" =~ SECRET ]] && { echo "::error::${linea%%=*}: una variable VITE_ no lleva secretos (R1.10)"; exit 1; }
+            echo "$linea" >> "$GITHUB_ENV"
+          done <<< "$VARIABLES"
+
+      # VITE_API_URL solo si no llega por variables-web: algunos proyectos llaman a la API en su mismo origen.
+      # Las pruebas unitarias de la web se pasan si package.json tiene el script test.
+      - name: React compila, pasa sus pruebas y la web no lleva secretos (R1.10)
+        working-directory: frontend
+        run: |
+          export VITE_API_URL="${VITE_API_URL:-http://localhost:8000}"
           pnpm install --frozen-lockfile
           pnpm run build
+          if node -e 'process.exit(require("./package.json").scripts?.test ? 0 : 1)'; then
+            pnpm run test
+          fi
           if grep -rEl 'sb_secret_|eyJ[A-Za-z0-9_-]{10,}\.' dist; then
             echo "::error::La web compilada lleva un secreto"
             exit 1
@@ -130,7 +157,7 @@ jobs:
           uv run python -m pytest
 
   # Abre la web en un navegador de verdad, con el servidor en marcha (guía 10).
-  # Supabase no se arranca: lo arranca cada proyecto en su e2e cuando una pantalla lo use.
+  # Supabase solo se arranca con supabase-en-e2e.
   e2e:
     runs-on: ubuntu-24.04
     timeout-minutes: 45 # mayor que el límite de 30 minutos de Playwright
@@ -158,6 +185,12 @@ jobs:
           pnpm --dir frontend install --frozen-lockfile
           pnpm --dir e2e install --frozen-lockfile
           (cd e2e && pnpm exec playwright install --with-deps chromium)
+
+      - name: Arrancar Supabase en local con las migraciones (supabase-en-e2e)
+        if: inputs.supabase-en-e2e
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec supabase start -x studio
 
       - name: Pruebas en el navegador (Playwright)
         working-directory: e2e
